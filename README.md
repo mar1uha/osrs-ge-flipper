@@ -1,0 +1,73 @@
+# OSRS GE Flipper
+
+A local web app that finds Grand Exchange flips in Old School RuneScape. It uses live prices from the [OSRS Wiki real-time prices API](https://oldschool.runescape.wiki/w/RuneScape:Real-time_Prices) and works out what you keep after the 2% GE tax.
+
+## Setup
+
+You need [Node.js](https://nodejs.org) 20 or newer.
+
+```
+npm install
+npm start
+```
+
+This opens http://localhost:3000. On Windows you can double-click `start.bat` instead. The app only accepts connections from your own computer.
+
+## Features
+
+- Every item with a live buy and sell price, sortable by any column
+- Filters for name, hourly volume, buy price (`500k` and `10m` work), members/F2P, old prices and negative margins
+- Price history chart for each item: click a row
+- Manual refresh, or automatic every 60 seconds
+- Optional columns for full-limit capital and high alch profit
+- Filters and sorting are remembered between visits
+
+Items trading fewer than 100 times an hour are hidden at first. Lower **Min volume / hour** to see expensive items, which trade less often.
+
+## How the numbers work
+
+| Column | Calculation |
+|---|---|
+| Buy price | Latest instant-sell price (`low`) |
+| Sell price | Latest instant-buy price (`high`) |
+| GE tax | 2% of the sell price, rounded down, at most 5,000,000 gp |
+| Net margin | Sell price - buy price - tax |
+| ROI | Net margin / buy price |
+| Volume | Items traded in the last hour, both sides |
+| Max profit | Net margin x 4-hour buy limit |
+| Potential profit | Net margin x the units you could realistically flip in 4 hours |
+| Capital | Buy price x buy limit |
+| High alch profit | High alch value - buy price - nature rune (instant-buy price) |
+| Last trade | Age of the older of the last buy and last sale |
+
+**Potential profit** is the default sort. It assumes you get 10% of the trades on the item's slower side, up to the buy limit, so barely traded items with fake-looking margins don't reach the top. It is an estimate, not a promise.
+
+**Tax labels:** `CAP` marks items selling for 250M or more, where the tax stops at 5M. `EXEMPT` marks the items that pay no tax, such as bonds, basic tools and low-level food. The list is in [lib/tax.js](lib/tax.js) and follows the [wiki](https://oldschool.runescape.wiki/w/Grand_Exchange#Exempt_from_tax), so it needs an edit if Jagex changes it.
+
+**Bonds:** a bond bought on the Grand Exchange needs a fee before it can be resold. The app doesn't know that fee, so it marks the row and leaves its potential profit empty.
+
+A `-` means the value isn't known, for example when an item has no published buy limit.
+
+## Settings
+
+Optional environment variables:
+
+| Name | Default |
+|---|---|
+| `PORT` | `3000` |
+| `OSRS_USER_AGENT` | `LocalOSRSFlipper - Contact: local@user.app` |
+
+The wiki asks API users to identify themselves, and blocks default library user agents. If you change the app or run it heavily, set `OSRS_USER_AGENT` to something that identifies you.
+
+## Development
+
+```
+npm test              # unit tests, no network needed
+npm run check:live    # compares the running app with the real API
+```
+
+`server.js` serves the page and a small JSON API. `lib/` holds the API client, tax rules and calculations, and `public/` holds the interface. There is no build step.
+
+## Credits
+
+Prices and icons come from the [Old School RuneScape Wiki](https://oldschool.runescape.wiki). Charts use [Lightweight Charts](https://github.com/tradingview/lightweight-charts) by TradingView. This is a fan project and is not affiliated with Jagex.

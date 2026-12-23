@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OSRS GE Flipper</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23e2b33c'/><path d='M9 20l5-6 4 4 5-8' fill='none' stroke='%23161a20' stroke-width='3'/></svg>">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>OSRS GE Flipper</h1>
+    <div class="refresh">
+      <span id="updated" role="status">Loading prices…</span>
+      <label class="check"><input type="checkbox" id="auto"> Auto-refresh (60s)</label>
+      <button id="refresh" class="primary" type="button">Refresh data</button>
+    </div>
+  </header>
+
+  <form id="filters" autocomplete="off">
+    <label class="field wide">Search <input id="search" type="search" placeholder="Item name"></label>
+    <label class="field">Min volume / hour <input id="minVolume" type="text" placeholder="Any"></label>
+    <label class="field">Min buy price <input id="minPrice" type="text" placeholder="e.g. 500k"></label>
+    <label class="field">Max buy price <input id="maxPrice" type="text" placeholder="e.g. 10m"></label>
+    <fieldset class="segmented">
+      <legend>Items</legend>
+      <label><input type="radio" name="members" value="all"><span>All</span></label>
+      <label><input type="radio" name="members" value="members"><span>Members</span></label>
+      <label><input type="radio" name="members" value="f2p"><span>F2P</span></label>
+    </fieldset>
+    <div class="checks">
+      <label class="check"><input type="checkbox" id="fresh"> Hide prices older than 1 hour</label>
+      <label class="check"><input type="checkbox" id="hideNegative"> Hide negative margins</label>
+      <label class="check"><input type="checkbox" id="showCapital"> Show capital for full limit</label>
+      <label class="check"><input type="checkbox" id="showAlch"> Show high alch profit</label>
+    </div>
+    <button id="reset" type="button">Reset filters</button>
+  </form>
+
+  <p id="warning" class="warning" role="alert" hidden></p>
+
+  <main>
+    <div class="table-wrap" tabindex="0" aria-label="Flips table">
+      <table>
+        <thead><tr id="head"></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" hidden></p>
+    </div>
+    <nav aria-label="Pages">
+      <span id="count"></span>
+      <button id="prev" type="button">Previous</button>
+      <span id="page"></span>
+      <button id="next" type="button">Next</button>
+    </nav>
+  </main>
+
+  <dialog id="panel" aria-labelledby="panelName">
+    <div class="panel-head">
+      <img id="panelIcon" alt="" width="32" height="32">
+      <h2 id="panelName"></h2>
+      <a id="panelWiki" target="_blank" rel="noopener noreferrer">Wiki</a>
+      <button id="panelClose" type="button" aria-label="Close">✕</button>
+    </div>
+    <p id="panelNote" class="warning" hidden></p>
+    <div class="chart-bar">
+      <span class="key sell">Sell price</span>
+      <span class="key buy">Buy price</span>
+      <div class="segmented" role="group" aria-label="Chart interval">
+        <label><input type="radio" name="timestep" value="5m" checked><span>5 min</span></label>
+        <label><input type="radio" name="timestep" value="1h"><span>1 hour</span></label>
+      </div>
+    </div>
+    <div class="chart-box">
+      <div id="chart"></div>
+      <p id="chartStatus" role="status"></p>
+    </div>
+    <dl id="details"></dl>
+  </dialog>
+</body>
+</html>

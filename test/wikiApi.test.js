@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { createWikiApi, DEFAULT_USER_AGENT } from '../lib/wikiApi.js';
+
+function fakeApi({ cacheDir } = {}) {
+  const state = { calls: [], time: 1_000_000, fail: false };
+  const fetch = async (url, options) => {
+    state.calls.push({ url, options });
+    if (state.fail) return { ok: false, status: 503 };
+    const body = url.endsWith('/mapping') ? [{ id: 1 }] : { data: { call: state.calls.length } };
+    return { ok: true, status: 200, json: async () => body };
+  };
+  return { state, api: createWikiApi({ fetch, now: () => state.time, cacheDir }) };
+}
+
+test('every request sends the custom User-Agent', async () => {
+  const { api, state } = fakeApi();
+  await Promise.all([api.mapping(), api.latest(), api.hourly(), api.timeseries(561, '5m')]);
+  assert.equal(state.calls.length, 4);
+  for (const { options } of state.calls) {
+    assert.equal(options.headers['User-Agent'], DEFAULT_USER_AGENT);
+  }
+  assert.ok(state.calls.some(({ url }) => url.endsWith('/timeseries?id=561&timestep=5m')));
+});
+
+test('caches, and shares simultaneous requests', async () => {
+  const { api, state } = fakeApi();
+  await Promise.all([api.latest(), api.latest(), api.latest()]);
+  await api.latest();
+  assert.equal(state.calls.length, 1);
+  state.time += 31_000;
+  await api.latest();
+  assert.equal(state.calls.length, 2);
+});
+
+test('keeps old data when a refresh fails, then recovers', async () => {
+  const { api, state } = fakeApi();
+  const first = await api.latest();
+  state.fail = true;
+  state.time += 31_000;
+  const second = await api.latest();
+  assert.deepEqual(second.data, first.data);
+  assert.equal(second.fetchedAt, first.fetchedAt);
+  assert.equal(second.stale, true);
+  assert.match(second.error, /503/);
+  await api.latest();
+  assert.equal(state.calls.length, 2, 'waits before retrying');
+  state.fail = false;
+  state.time += 16_000;
+  assert.equal((await api.latest()).stale, false);
+});
+
+test('fails clearly when there is no old data', async () => {
+  const { api, state } = fakeApi();
+  state.fail = true;
+  await assert.rejects(api.latest(), /503/);
+});
+
+test('mapping is kept on disk for 24 hours', async (t) => {
+  const cacheDir = await mkdtemp(path.join(os.tmpdir(), 'ge-flipper-'));
+  t.after(() => rm(cacheDir, { recursive: true }));
+  await fakeApi({ cacheDir }).api.mapping();
+
+  const restarted = fakeApi({ cacheDir });
+  assert.deepEqual((await restarted.api.mapping()).data, [{ id: 1 }]);
+  assert.equal(restarted.state.calls.length, 0);
+
+  restarted.state.time += 24 * 60 * 60 * 1000;
+  await restarted.api.mapping();
+  assert.equal(restarted.state.calls.length, 1);
+
+  await writeFile(path.join(cacheDir, 'mapping.json'), '{broken');
+  const damaged = fakeApi({ cacheDir });
+  await damaged.api.mapping();
+  assert.equal(damaged.state.calls.length, 1);
+});

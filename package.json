@@ -1,0 +1,20 @@
+{
+  "name": "osrs-ge-flipper",
+  "version": "1.0.0",
+  "description": "Local Old School RuneScape Grand Exchange flipping tracker using live OSRS Wiki prices",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js --open",
+    "serve": "node server.js",
+    "test": "node --test",
+    "check:live": "node scripts/live-check.js"
+  },
+  "dependencies": {
+    "lightweight-charts": "^5.4.0"
+  }
+}
