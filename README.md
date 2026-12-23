@@ -75,3 +75,7 @@ npm run check:live    # compares the running app with the real API
 ## Credits
 
 Prices and icons come from the [Old School RuneScape Wiki](https://oldschool.runescape.wiki). Charts use [Lightweight Charts](https://github.com/tradingview/lightweight-charts) by TradingView. This is a fan project and is not affiliated with Jagex.
+
+## License
+
+[MIT](LICENSE). This covers the code in this repository, not the OSRS Wiki data and icons or the chart library, which have their own terms.

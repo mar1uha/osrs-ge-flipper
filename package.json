@@ -16,5 +16,6 @@
   },
   "dependencies": {
     "lightweight-charts": "^5.4.0"
-  }
+  },
+  "license": "MIT"
 }
