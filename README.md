@@ -15,7 +15,9 @@ This opens http://localhost:3000. On Windows you can double-click `start.bat` in
 
 ## Features
 
-- Every item with a live buy and sell price, sortable by any column
+- Top 5 flips over the last 4, 6 or 8 hours
+- Every item with a live buy and sell price, sortable by any column: click once for highest first, again to reverse, a third time to remove the sort
+- Active sorting and filters shown as chips you can click to remove
 - Filters for name, hourly volume, buy price (`500k` and `10m` work), members/F2P, old prices and negative margins
 - Price history chart for each item: click a row
 - Manual refresh, or automatic every 60 seconds
@@ -41,6 +43,8 @@ Items trading fewer than 100 times an hour are hidden at first. Lower **Min volu
 | Last trade | Age of the older of the last buy and last sale |
 
 **Potential profit** is the default sort. It assumes you get 10% of the trades on the item's slower side, up to the buy limit, so barely traded items with fake-looking margins don't reach the top. It is an estimate, not a promise.
+
+**Top 5 flips** looks at finished hours instead of the current price. It uses the average prices people really paid, takes off the tax, and assumes 10% of the slower side's trades, up to the buy limit (which counts twice over 8 hours). An item must have been profitable in at least 75% of the hours and still be profitable now. Bonds are left out. The list follows your price and members filters, but not the volume filter.
 
 **Tax labels:** `CAP` marks items selling for 250M or more, where the tax stops at 5M. `EXEMPT` marks the items that pay no tax, such as bonds, basic tools and low-level food. The list is in [lib/tax.js](lib/tax.js) and follows the [wiki](https://oldschool.runescape.wiki/w/Grand_Exchange#Exempt_from_tax), so it needs an edit if Jagex changes it.
 

@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildFlips } from './lib/flips.js';
+import { rankTop, WINDOWS } from './lib/top.js';
 import { createWikiApi, TIMESTEPS } from './lib/wikiApi.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -36,6 +37,18 @@ async function handleFlips(api, res) {
   });
 }
 
+async function handleTop(api, params, res) {
+  const hours = Number(params.get('hours') ?? 8);
+  if (!WINDOWS.includes(hours)) {
+    return sendJson(res, 400, { error: `Expected hours to be one of ${WINDOWS.join(', ')}.` });
+  }
+  const [mapping, latest, hourly, history] = await Promise.all([
+    api.mapping(), api.latest(), api.hourly(), api.history(hours),
+  ]);
+  const { items } = buildFlips(mapping.data, latest.data, hourly.data);
+  sendJson(res, 200, { hours, endsAt: history.endsAt, items: rankTop(items, history.data) });
+}
+
 async function handleTimeseries(api, params, res) {
   const id = params.get('id') ?? '';
   const timestep = params.get('timestep') ?? '5m';
@@ -52,6 +65,7 @@ export function createServer(api) {
       const url = new URL(req.url, 'http://localhost');
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
       if (url.pathname === '/api/flips') return await handleFlips(api, res);
+      if (url.pathname === '/api/top') return await handleTop(api, url.searchParams, res);
       if (url.pathname === '/api/timeseries') {
         return await handleTimeseries(api, url.searchParams, res);
       }

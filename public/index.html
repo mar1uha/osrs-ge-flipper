@@ -35,10 +35,25 @@
       <label class="check"><input type="checkbox" id="showCapital"> Show capital for full limit</label>
       <label class="check"><input type="checkbox" id="showAlch"> Show high alch profit</label>
     </div>
-    <button id="reset" type="button">Reset filters</button>
+    <button id="reset" type="button">Default filters</button>
   </form>
 
   <p id="warning" class="warning" role="alert" hidden></p>
+
+  <section id="top" aria-labelledby="topTitle">
+    <div class="top-head">
+      <h2 id="topTitle">Top 5 flips</h2>
+      <div class="segmented" role="group" aria-label="Time period">
+        <label><input type="radio" name="topHours" value="4"><span>Last 4h</span></label>
+        <label><input type="radio" name="topHours" value="6"><span>Last 6h</span></label>
+        <label><input type="radio" name="topHours" value="8"><span>Last 8h</span></label>
+      </div>
+      <span id="topNote" role="status"></span>
+    </div>
+    <ol id="topList"></ol>
+  </section>
+
+  <div id="chips" aria-label="Active sorting and filters"></div>
 
   <main>
     <div class="table-wrap" tabindex="0" aria-label="Flips table">

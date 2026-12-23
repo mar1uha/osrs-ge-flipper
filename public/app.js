@@ -19,7 +19,9 @@ const DEFAULTS = {
   auto: false,
   sortKey: 'potentialProfit',
   sortDir: 'desc',
+  topHours: '8',
 };
+const TOP_COUNT = 5;
 const TEXT_FIELDS = ['search', 'minVolume', 'minPrice', 'maxPrice'];
 const CHECKBOXES = ['fresh', 'hideNegative', 'showCapital', 'showAlch', 'auto'];
 
@@ -53,6 +55,8 @@ let page = 0;
 let loading = false;
 let autoTimer;
 let openItemId = null;
+let topItems = [];
+let topRequest = 0;
 
 function loadSettings() {
   try {
@@ -90,6 +94,9 @@ function numberFilter(id) {
   return invalid ? null : value;
 }
 
+const matchesMembers = (row) =>
+  settings.members === 'all' || row.members === (settings.members === 'members');
+
 function visibleItems() {
   const search = settings.search.trim().toLowerCase();
   const minVolume = numberFilter('minVolume') ?? 0;
@@ -101,7 +108,7 @@ function visibleItems() {
       row.volume >= minVolume &&
       row.buyPrice >= minPrice &&
       row.buyPrice <= maxPrice &&
-      (settings.members === 'all' || row.members === (settings.members === 'members')) &&
+      matchesMembers(row) &&
       !(settings.hideNegative && row.margin < 0) &&
       !(settings.fresh && isOld(row)) &&
       row.name.toLowerCase().includes(search),
@@ -138,13 +145,17 @@ function taxBadge(row) {
   return '';
 }
 
-function nameCell(row) {
-  const cell = element('div', { className: 'item' });
+function itemIcon(row) {
   const image = element('img', { alt: '', loading: 'lazy', width: 24, height: 24 });
   image.onerror = () => { image.style.visibility = 'hidden'; };
   if (row.icon) image.src = iconUrl(row.icon);
   else image.style.visibility = 'hidden';
-  cell.append(image, element('button', { type: 'button', textContent: row.name, title: row.name }));
+  return image;
+}
+
+function nameCell(row) {
+  const cell = element('div', { className: 'item' });
+  cell.append(itemIcon(row), element('button', { type: 'button', textContent: row.name, title: row.name }));
   if (row.isBond) cell.append(badge('bond', 'RESALE FEE', 'A bond needs a fee before it can be resold'));
   return cell;
 }
@@ -203,11 +214,108 @@ function render() {
   $('next').disabled = page >= pages - 1;
 }
 
+// ---- Active sorting and filters ----
+
+const isDefaultSort = () =>
+  settings.sortKey === DEFAULTS.sortKey && settings.sortDir === DEFAULTS.sortDir;
+const clearSort = () => ({ sortKey: DEFAULTS.sortKey, sortDir: DEFAULTS.sortDir });
+
+function sortLabel() {
+  const { label } = COLUMNS.find((column) => column.key === settings.sortKey);
+  const ascending = settings.sortDir === 'asc';
+  const words = { name: ['A to Z', 'Z to A'], age: ['newest first', 'oldest first'] };
+  const [up, down] = words[settings.sortKey] ?? ['low to high', 'high to low'];
+  return `Sorted by ${label}: ${ascending ? up : down}`;
+}
+
+/** Each active filter as [text, the settings that remove it]. */
+function activeFilters() {
+  return [
+    settings.search.trim() && [`Name: ${settings.search.trim()}`, { search: '' }],
+    settings.minVolume.trim() && [`Volume at least ${settings.minVolume}/h`, { minVolume: '' }],
+    settings.minPrice.trim() && [`Buy price from ${settings.minPrice}`, { minPrice: '' }],
+    settings.maxPrice.trim() && [`Buy price up to ${settings.maxPrice}`, { maxPrice: '' }],
+    settings.members !== 'all' && [settings.members === 'f2p' ? 'F2P only' : 'Members only', { members: 'all' }],
+    settings.fresh && ['Old prices hidden', { fresh: false }],
+    settings.hideNegative && ['Negative margins hidden', { hideNegative: false }],
+  ].filter(Boolean);
+}
+
+function applySettings(changes) {
+  Object.assign(settings, changes);
+  syncInputs();
+  changed({ head: true });
+}
+
+function renderChips() {
+  const chip = ([text, changes]) => {
+    const button = element('button', { type: 'button', className: 'chip', textContent: text, title: 'Remove' });
+    button.addEventListener('click', () => applySettings(changes));
+    return button;
+  };
+  const filters = activeFilters();
+  const chips = [
+    isDefaultSort() ? element('span', { textContent: sortLabel() }) : chip([sortLabel(), clearSort()]),
+    ...filters.map(chip),
+  ];
+  if (filters.length) {
+    const all = element('button', { type: 'button', id: 'clearFilters', textContent: 'Remove all filters' });
+    all.addEventListener('click', () => applySettings(Object.assign({}, ...filters.map(([, changes]) => changes))));
+    chips.push(all);
+  }
+  $('chips').replaceChildren(...chips);
+}
+
+// ---- Top flips ----
+
+function renderTop() {
+  const minPrice = numberFilter('minPrice') ?? 0;
+  const maxPrice = numberFilter('maxPrice') ?? Infinity;
+  const best = topItems
+    .filter((row) => matchesMembers(row) && row.buyPrice >= minPrice && row.buyPrice <= maxPrice)
+    .slice(0, TOP_COUNT);
+  $('topList').replaceChildren(
+    ...best.map((row, index) => {
+      const card = element(
+        'button',
+        { type: 'button', title: `Profitable in ${row.goodHours} of the last ${settings.topHours} hours` },
+        element('span', { className: 'top-name' }, itemIcon(row), element('span', { textContent: `${index + 1}. ${row.name}` })),
+        element('span', { className: 'top-profit gain', textContent: `+${gp(row.profit)}` }),
+        element('span', { className: 'top-detail', textContent: `Buy ${exact(row.units)} at ${gp(row.buyPrice)}, sell at ${gp(row.sellPrice)}` }),
+        element('span', { className: 'top-detail', textContent: `${gp(row.margin)} each after tax, ${row.roi.toFixed(1)}% ROI` }),
+      );
+      card.addEventListener('click', () => openPanel(row.id));
+      return element('li', {}, card);
+    }),
+  );
+  if (topItems.length && !best.length) $('topNote').textContent = 'No steady flips match your price and members filters.';
+  else if (topItems.length) $('topNote').textContent = 'Estimated profit from average prices. Follows your price and members filters.';
+}
+
+async function loadTop() {
+  const request = ++topRequest;
+  if (!topItems.length) $('topNote').textContent = 'Loading past hours…';
+  try {
+    const body = await getJson(`/api/top?hours=${settings.topHours}`);
+    if (request !== topRequest) return; // A newer choice replaced this one.
+    topItems = body.items;
+    if (!topItems.length) $('topNote').textContent = 'No steady flips in this period.';
+    renderTop();
+  } catch (error) {
+    if (request !== topRequest) return;
+    topItems = [];
+    renderTop();
+    $('topNote').textContent = `Could not load past hours. (${error.message})`;
+  }
+}
+
 function changed({ head = false } = {}) {
   page = 0;
   saveSettings();
   if (head) renderHead();
   render();
+  renderChips();
+  renderTop();
 }
 
 // ---- Data ----
@@ -235,6 +343,7 @@ async function refresh() {
   loading = true;
   $('refresh').disabled = true;
   $('refresh').textContent = 'Refreshing…';
+  loadTop();
   try {
     const body = await getJson('/api/flips');
     ({ items, natureRunePrice, updatedAt } = body);
@@ -322,6 +431,9 @@ function syncInputs() {
   for (const radio of document.querySelectorAll('input[name="members"]')) {
     radio.checked = radio.value === settings.members;
   }
+  for (const radio of document.querySelectorAll('input[name="topHours"]')) {
+    radio.checked = radio.value === settings.topHours;
+  }
 }
 
 for (const id of TEXT_FIELDS) {
@@ -348,26 +460,34 @@ for (const radio of document.querySelectorAll('input[name="members"]')) {
     changed();
   });
 }
+for (const radio of document.querySelectorAll('input[name="topHours"]')) {
+  radio.addEventListener('change', () => {
+    settings.topHours = radio.value;
+    saveSettings();
+    loadTop();
+  });
+}
 for (const radio of document.querySelectorAll('input[name="timestep"]')) {
   radio.addEventListener('change', loadChart);
 }
 
 $('filters').addEventListener('submit', (event) => event.preventDefault());
 $('reset').addEventListener('click', () => {
-  const { sortKey, sortDir, auto, showCapital, showAlch } = settings;
-  Object.assign(settings, DEFAULTS, { sortKey, sortDir, auto, showCapital, showAlch });
-  syncInputs();
-  changed();
+  const { sortKey, sortDir, auto, showCapital, showAlch, topHours } = settings;
+  applySettings({ ...DEFAULTS, sortKey, sortDir, auto, showCapital, showAlch, topHours });
 });
 $('refresh').addEventListener('click', refresh);
 $('head').addEventListener('click', (event) => {
   const key = event.target.closest('button')?.dataset.sort;
   if (!key) return;
-  if (key === settings.sortKey) {
-    settings.sortDir = settings.sortDir === 'asc' ? 'desc' : 'asc';
+  // First click sorts, second reverses, third removes the sort.
+  const first = COLUMNS.find((column) => column.key === key).first ?? 'desc';
+  if (key !== settings.sortKey) {
+    Object.assign(settings, { sortKey: key, sortDir: first });
+  } else if (settings.sortDir === first) {
+    settings.sortDir = first === 'asc' ? 'desc' : 'asc';
   } else {
-    settings.sortKey = key;
-    settings.sortDir = COLUMNS.find((column) => column.key === key).first ?? 'desc';
+    Object.assign(settings, clearSort());
   }
   changed({ head: true });
   $('head').querySelector(`[data-sort="${key}"]`).focus();
@@ -393,9 +513,11 @@ $('panel').addEventListener('close', () => {
   clearChart();
 });
 
+if (!['4', '6', '8'].includes(settings.topHours)) settings.topHours = DEFAULTS.topHours;
 syncInputs();
 renderHead();
 render();
+renderChips();
 setAutoRefresh();
 setInterval(showUpdated, 5000);
 refresh();

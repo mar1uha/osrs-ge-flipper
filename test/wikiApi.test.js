@@ -53,6 +53,30 @@ test('keeps old data when a refresh fails, then recovers', async () => {
   assert.equal((await api.latest()).stale, false);
 });
 
+test('history fetches each past hour once', async () => {
+  const HOUR = 3600;
+  const calls = [];
+  let newest = 100 * HOUR;
+  let time = 0;
+  const fetch = async (url) => {
+    calls.push(url);
+    const timestamp = Number(new URL(url).searchParams.get('timestamp')) || newest;
+    return { ok: true, json: async () => ({ timestamp, data: { 1: { hour: timestamp / HOUR } } }) };
+  };
+  const api = createWikiApi({ fetch, now: () => time });
+  const hours = async (count) => (await api.history(count)).data.map((hour) => hour[1].hour);
+
+  assert.deepEqual(await hours(4), [100, 99, 98, 97]);
+  assert.equal((await api.history(4)).endsAt, 101 * HOUR);
+  assert.deepEqual(await hours(8), [100, 99, 98, 97, 96, 95, 94, 93]);
+  assert.equal(calls.length, 8);
+
+  newest += HOUR;
+  time += 61_000;
+  assert.deepEqual(await hours(4), [101, 100, 99, 98]);
+  assert.equal(calls.length, 10, 'only the new hour and the one just finished');
+});
+
 test('fails clearly when there is no old data', async () => {
   const { api, state } = fakeApi();
   state.fail = true;

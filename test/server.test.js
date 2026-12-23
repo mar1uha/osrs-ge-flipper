@@ -10,6 +10,12 @@ async function start(t, overrides = {}) {
     latest: ok({ 1: { high: 110, low: 100, highTime: 1, lowTime: 2 } }),
     hourly: ok({ 1: { highPriceVolume: 10, lowPriceVolume: 20 } }),
     timeseries: ok([]),
+    history: async (count) => ({
+      data: Array(count).fill({
+        1: { avgHighPrice: 110, avgLowPrice: 100, highPriceVolume: 90, lowPriceVolume: 90 },
+      }),
+      endsAt: 7,
+    }),
     ...overrides,
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -22,6 +28,14 @@ test('serves flips', async (t) => {
   assert.equal(body.items[0].margin, 8);
   assert.equal(body.updatedAt, 5);
   assert.equal(body.warning, null);
+});
+
+test('serves the top flips and validates the window', async (t) => {
+  const base = await start(t);
+  const body = await (await fetch(`${base}/api/top?hours=4`)).json();
+  assert.equal(body.items[0].profit, 80);
+  assert.equal(body.endsAt, 7);
+  assert.equal((await fetch(`${base}/api/top?hours=5`)).status, 400);
 });
 
 test('reports stale data as a warning and total failure as 502', async (t) => {
