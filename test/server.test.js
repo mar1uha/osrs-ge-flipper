@@ -101,3 +101,16 @@ test('validates timeseries input and only serves known files', async (t) => {
   assert.equal(await status('/..%2fpackage.json'), 404);
   assert.equal(await status('/constructor'), 404);
 });
+
+test('serves overnight flips and validates the sleep hours', async (t) => {
+  const hour = { 1: { avgHighPrice: 110, avgLowPrice: 100, highPriceVolume: 900, lowPriceVolume: 900 } };
+  const base = await start(t, { hours: async (list) => new Map(list.map((timestamp) => [timestamp, hour])) });
+  const get = (query) => fetch(`${base}/api/overnight?${query}`);
+  const body = await (await get('from=23&to=7')).json();
+  assert.equal(body.nights, 3);
+  assert.equal(body.items[0].profit, 8 * 20);
+  assert.ok(body.nextUpdate > Date.now());
+  for (const query of ['', 'from=23', 'from=24&to=7', 'from=-1&to=7', 'from=7&to=7', 'from=7&to=9', 'from=7&to=20']) {
+    assert.equal((await get(query)).status, 400, query);
+  }
+});

@@ -71,6 +71,11 @@ test('history fetches each past hour once', async () => {
   assert.deepEqual(await hours(8), [100, 99, 98, 97, 96, 95, 94, 93]);
   assert.equal(calls.length, 8);
 
+  const night = await api.hours([95 * HOUR, 70 * HOUR, 70 * HOUR]);
+  assert.deepEqual([...night.values()].map((hour) => hour[1].hour), [95, 70]);
+  assert.equal(calls.length, 9, 'shares the hours already fetched');
+  calls.pop();
+
   newest += HOUR;
   time += 61_000;
   assert.deepEqual(await hours(4), [101, 100, 99, 98]);
@@ -100,4 +105,14 @@ test('mapping is kept on disk for 24 hours', async (t) => {
   const damaged = fakeApi({ cacheDir });
   await damaged.api.mapping();
   assert.equal(damaged.state.calls.length, 1);
+});
+
+test('an hour the API missed is empty, but an outage is an error', async () => {
+  const { state } = fakeApi();
+  const fetch = async (url) =>
+    state.fail ? { ok: false, status: 503 } : { ok: true, json: async () => ({ data: url.endsWith('=7200') ? {} : { 1: {} } }) };
+  const api = createWikiApi({ fetch });
+  assert.deepEqual([...(await api.hours([3600, 7200])).values()], [{ 1: {} }, {}]);
+  state.fail = true;
+  await assert.rejects(api.hours([10800]), /503/);
 });

@@ -28,7 +28,7 @@ h2 { margin: 0; font-size: 18px; }
 a { color: var(--buy); }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 
-button, input {
+button, input, select {
   font: inherit;
   color: var(--text);
   background: var(--raised);
@@ -79,6 +79,9 @@ legend { padding: 0; margin-bottom: 3px; }
 .top-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .top-head h2 { font-size: 15px; }
 .top-head .segmented span { padding: 3px 10px; }
+.sleep { display: flex; align-items: center; gap: 8px; }
+.sleep[hidden] { display: none; }
+.sleep select { padding: 2px 6px; }
 #topNote { color: var(--muted); font-size: 12px; }
 #topList { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
 #topList:empty { display: none; }

@@ -20,10 +20,13 @@ const DEFAULTS = {
   sortKey: 'potentialProfit',
   sortDir: 'desc',
   topHours: '8',
+  sleepFrom: '23',
+  sleepTo: '7',
 };
 const TOP_COUNT = 5;
 const TOP_RETRY_MS = 60_000;
 const TEXT_FIELDS = ['search', 'minVolume', 'minPrice', 'maxPrice'];
+const SLEEP_FIELDS = ['sleepFrom', 'sleepTo'];
 const CHECKBOXES = ['fresh', 'hideNegative', 'showCapital', 'showAlch', 'auto'];
 
 // A flip needs a buy and a sale, so a price is as old as the older of the two.
@@ -271,7 +274,12 @@ function renderChips() {
 
 // ---- Top flips ----
 
+const isOvernight = () => settings.topHours === 'night';
+
 function renderTop() {
+  const overnight = isOvernight();
+  $('topTitle').textContent = overnight ? 'Top 5 overnight flips' : 'Top 5 flips';
+  $('sleep').hidden = !overnight;
   const minPrice = numberFilter('minPrice') ?? 0;
   const maxPrice = numberFilter('maxPrice') ?? Infinity;
   const best = topItems
@@ -281,10 +289,10 @@ function renderTop() {
     ...best.map((row, index) => {
       const card = element(
         'button',
-        { type: 'button', title: `Profitable in ${row.goodHours} of the last ${settings.topHours} hours` },
+        { type: 'button', title: overnight ? 'Profitable on each of the last 3 nights' : `Profitable in ${row.goodHours} of the last ${settings.topHours} hours` },
         element('span', { className: 'top-name' }, itemIcon(row), element('span', { textContent: `${index + 1}. ${row.name}` })),
         element('span', { className: 'top-profit gain', textContent: `+${gp(row.profit)}` }),
-        element('span', { className: 'top-detail', textContent: `Buy ${exact(row.units)} at ${gp(row.buyPrice)}, sell at ${gp(row.sellPrice)}` }),
+        element('span', { className: 'top-detail', textContent: `Buy ${exact(row.units)} at ${gp(row.buyPrice)}, sell ${overnight ? 'in the morning ' : ''}at ${gp(row.sellPrice)}` }),
         element('span', { className: 'top-detail', textContent: `${gp(row.margin)} each after tax, ${row.roi.toFixed(1)}% ROI` }),
       );
       card.addEventListener('click', () => openPanel(row.id));
@@ -296,7 +304,7 @@ function renderTop() {
     const next = topNextUpdate
       ? `Next update at ${new Date(topNextUpdate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
       : 'Could not get newer prices, trying again soon.';
-    $('topNote').textContent = `${next} Estimated profit from average prices. Follows your price and members filters.`;
+    $('topNote').textContent = `${next} ${overnight ? 'Place the buy offers before bed and sell when you wake up. Based on the worst of the last 3 nights.' : 'Estimated profit from average prices.'} Follows your price and members filters.`;
   }
 }
 
@@ -309,14 +317,18 @@ function scheduleTop() {
 
 async function loadTop() {
   const request = ++topRequest;
-  if (!topItems.length) $('topNote').textContent = 'Loading past hours…';
+  if (!topItems.length) $('topNote').textContent = isOvernight() ? 'Loading the last 3 nights…' : 'Loading past hours…';
   try {
-    const body = await getJson(`/api/top?hours=${settings.topHours}`);
+    const body = await getJson(
+      isOvernight()
+        ? `/api/overnight?from=${settings.sleepFrom}&to=${settings.sleepTo}`
+        : `/api/top?hours=${settings.topHours}`,
+    );
     if (request !== topRequest) return; // A newer choice replaced this one.
     topItems = body.items;
     topNextUpdate = body.nextUpdate;
     scheduleTop();
-    if (!topItems.length) $('topNote').textContent = 'No steady flips in this period.';
+    if (!topItems.length) $('topNote').textContent = isOvernight() ? 'No steady overnight flips right now.' : 'No steady flips in this period.';
     renderTop();
   } catch (error) {
     if (request !== topRequest) return;
@@ -324,8 +336,16 @@ async function loadTop() {
     topNextUpdate = null;
     scheduleTop();
     renderTop();
-    $('topNote').textContent = `Could not load past hours. (${error.message})`;
+    $('topNote').textContent = `Could not load this list. ${error.message}`;
   }
+}
+
+/** Loads a different list, clearing the old one so the two can't be mixed up. */
+function switchTop() {
+  saveSettings();
+  topItems = [];
+  renderTop();
+  loadTop();
 }
 
 function changed({ head = false } = {}) {
@@ -453,6 +473,7 @@ function syncInputs() {
   for (const radio of document.querySelectorAll('input[name="topHours"]')) {
     radio.checked = radio.value === settings.topHours;
   }
+  for (const id of SLEEP_FIELDS) $(id).value = settings[id];
 }
 
 for (const id of TEXT_FIELDS) {
@@ -482,8 +503,21 @@ for (const radio of document.querySelectorAll('input[name="members"]')) {
 for (const radio of document.querySelectorAll('input[name="topHours"]')) {
   radio.addEventListener('change', () => {
     settings.topHours = radio.value;
-    saveSettings();
-    loadTop();
+    switchTop();
+  });
+}
+for (const id of SLEEP_FIELDS) {
+  $(id).append(
+    ...Array.from({ length: 24 }, (_, hour) =>
+      element('option', {
+        value: String(hour),
+        textContent: new Date(2000, 0, 1, hour).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      }),
+    ),
+  );
+  $(id).addEventListener('change', () => {
+    settings[id] = $(id).value;
+    switchTop();
   });
 }
 for (const radio of document.querySelectorAll('input[name="timestep"]')) {
@@ -492,8 +526,8 @@ for (const radio of document.querySelectorAll('input[name="timestep"]')) {
 
 $('filters').addEventListener('submit', (event) => event.preventDefault());
 $('reset').addEventListener('click', () => {
-  const { sortKey, sortDir, auto, showCapital, showAlch, topHours } = settings;
-  applySettings({ ...DEFAULTS, sortKey, sortDir, auto, showCapital, showAlch, topHours });
+  const { sortKey, sortDir, auto, showCapital, showAlch, topHours, sleepFrom, sleepTo } = settings;
+  applySettings({ ...DEFAULTS, sortKey, sortDir, auto, showCapital, showAlch, topHours, sleepFrom, sleepTo });
 });
 $('refresh').addEventListener('click', refresh);
 $('head').addEventListener('click', (event) => {
@@ -532,8 +566,12 @@ $('panel').addEventListener('close', () => {
   clearChart();
 });
 
-if (!['4', '6', '8'].includes(settings.topHours)) settings.topHours = DEFAULTS.topHours;
+if (!['4', '6', '8', 'night'].includes(settings.topHours)) settings.topHours = DEFAULTS.topHours;
+for (const id of SLEEP_FIELDS) {
+  if (![...$(id).options].some((option) => option.value === settings[id])) settings[id] = DEFAULTS[id];
+}
 syncInputs();
+renderTop();
 renderHead();
 render();
 renderChips();

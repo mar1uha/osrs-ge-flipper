@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildFlips } from './lib/flips.js';
+import { lastNights, rankOvernight, RECENT_HOURS, SLEEP_RANGE, sleepLength } from './lib/overnight.js';
 import { rankTop, WINDOWS } from './lib/top.js';
 import { createWikiApi, TIMESTEPS } from './lib/wikiApi.js';
 
@@ -40,37 +41,28 @@ async function handleFlips(api, res) {
   });
 }
 
-/** Ranks the top flips for a window and keeps that list for TOP_HOLD_MS. */
-function createTopFlips(api, now) {
+/** Keeps each list of top flips for TOP_HOLD_MS. `rank` returns { stale, ...list }. */
+function createHold(now) {
   const kept = new Map();
   const pending = new Map();
 
-  async function rank(hours) {
-    const sources = await Promise.all([
-      api.mapping(), api.latest(), api.hourly(), api.history(hours),
-    ]);
-    const [mapping, latest, hourly, history] = sources;
-    const { items } = buildFlips(mapping.data, latest.data, hourly.data);
-    const top = {
-      hours,
-      endsAt: history.endsAt,
-      nextUpdate: now() + TOP_HOLD_MS,
-      items: rankTop(items, history.data),
-    };
+  async function build(key, rank) {
+    const { stale, ...list } = await rank();
     // Don't hold a list for 25 minutes if it was built from outdated prices.
-    if (sources.some((source) => source.stale)) return { ...top, nextUpdate: null };
-    kept.set(hours, top);
+    if (stale) return { ...list, nextUpdate: null };
+    const top = { ...list, nextUpdate: now() + TOP_HOLD_MS };
+    kept.set(key, top);
     return top;
   }
 
-  return async (hours) => {
-    const last = kept.get(hours);
+  return async (key, rank) => {
+    const last = kept.get(key);
     if (last && now() < last.nextUpdate) return last;
-    if (!pending.has(hours)) {
-      pending.set(hours, rank(hours).finally(() => pending.delete(hours)));
+    if (!pending.has(key)) {
+      pending.set(key, build(key, rank).finally(() => pending.delete(key)));
     }
     try {
-      return await pending.get(hours);
+      return await pending.get(key);
     } catch (error) {
       if (!last) throw error;
       return { ...last, nextUpdate: null };
@@ -78,12 +70,46 @@ function createTopFlips(api, now) {
   };
 }
 
-async function handleTop(topFlips, params, res) {
+/** Live rows plus the last finished hours, which every ranking needs. */
+async function loadRecent(api, hours) {
+  const sources = await Promise.all([api.mapping(), api.latest(), api.hourly(), api.history(hours)]);
+  const [mapping, latest, hourly, history] = sources;
+  return {
+    rows: buildFlips(mapping.data, latest.data, hourly.data).items,
+    history,
+    stale: sources.some((source) => source.stale),
+  };
+}
+
+async function handleTop(api, hold, params, res) {
   const hours = Number(params.get('hours') ?? 8);
   if (!WINDOWS.includes(hours)) {
     return sendJson(res, 400, { error: `Expected hours to be one of ${WINDOWS.join(', ')}.` });
   }
-  sendJson(res, 200, await topFlips(hours));
+  sendJson(res, 200, await hold(`top:${hours}`, async () => {
+    const { rows, history, stale } = await loadRecent(api, hours);
+    return { stale, hours, endsAt: history.endsAt, items: rankTop(rows, history.data) };
+  }));
+}
+
+async function handleOvernight(api, hold, params, res) {
+  const [from, to] = ['from', 'to'].map((name) => params.get(name) ?? '');
+  if (![from, to].every((hour) => /^\d{1,2}$/.test(hour) && Number(hour) < 24)) {
+    return sendJson(res, 400, { error: 'Expected from and to as hours between 0 and 23.' });
+  }
+  const [shortest, longest] = SLEEP_RANGE;
+  const length = sleepLength(Number(from), Number(to));
+  if (length < shortest || length > longest) {
+    return sendJson(res, 400, { error: `Choose between ${shortest} and ${longest} hours of sleep.` });
+  }
+  sendJson(res, 200, await hold(`overnight:${Number(from)}:${Number(to)}`, async () => {
+    const { rows, history, stale } = await loadRecent(api, RECENT_HOURS);
+    const nights = lastNights(Number(from), Number(to), history.endsAt);
+    const data = await api.hours(nights.flatMap((night) => [...night.sleep, ...night.morning]));
+    const load = (hours) => hours.map((timestamp) => data.get(timestamp));
+    const loaded = nights.map((night) => ({ sleep: load(night.sleep), morning: load(night.morning) }));
+    return { stale, nights: nights.length, items: rankOvernight(rows, history.data, loaded) };
+  }));
 }
 
 async function handleTimeseries(api, params, res) {
@@ -97,13 +123,16 @@ async function handleTimeseries(api, params, res) {
 }
 
 export function createServer(api, { now = Date.now } = {}) {
-  const topFlips = createTopFlips(api, now);
+  const hold = createHold(now);
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
       if (url.pathname === '/api/flips') return await handleFlips(api, res);
-      if (url.pathname === '/api/top') return await handleTop(topFlips, url.searchParams, res);
+      if (url.pathname === '/api/top') return await handleTop(api, hold, url.searchParams, res);
+      if (url.pathname === '/api/overnight') {
+        return await handleOvernight(api, hold, url.searchParams, res);
+      }
       if (url.pathname === '/api/timeseries') {
         return await handleTimeseries(api, url.searchParams, res);
       }
