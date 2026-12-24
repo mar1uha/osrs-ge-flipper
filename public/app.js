@@ -22,6 +22,7 @@ const DEFAULTS = {
   topHours: '8',
 };
 const TOP_COUNT = 5;
+const TOP_RETRY_MS = 60_000;
 const TEXT_FIELDS = ['search', 'minVolume', 'minPrice', 'maxPrice'];
 const CHECKBOXES = ['fresh', 'hideNegative', 'showCapital', 'showAlch', 'auto'];
 
@@ -57,6 +58,8 @@ let autoTimer;
 let openItemId = null;
 let topItems = [];
 let topRequest = 0;
+let topNextUpdate = null;
+let topTimer;
 
 function loadSettings() {
   try {
@@ -289,7 +292,19 @@ function renderTop() {
     }),
   );
   if (topItems.length && !best.length) $('topNote').textContent = 'No steady flips match your price and members filters.';
-  else if (topItems.length) $('topNote').textContent = 'Estimated profit from average prices. Follows your price and members filters.';
+  else if (topItems.length) {
+    const next = topNextUpdate
+      ? `Next update at ${new Date(topNextUpdate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
+      : 'Could not get newer prices, trying again soon.';
+    $('topNote').textContent = `${next} Estimated profit from average prices. Follows your price and members filters.`;
+  }
+}
+
+// The server keeps each list for 25 minutes. Ask again when it is due.
+function scheduleTop() {
+  clearTimeout(topTimer);
+  const wait = topNextUpdate ? Math.max(1000, topNextUpdate - Date.now() + 1000) : TOP_RETRY_MS;
+  topTimer = setTimeout(loadTop, wait);
 }
 
 async function loadTop() {
@@ -299,11 +314,15 @@ async function loadTop() {
     const body = await getJson(`/api/top?hours=${settings.topHours}`);
     if (request !== topRequest) return; // A newer choice replaced this one.
     topItems = body.items;
+    topNextUpdate = body.nextUpdate;
+    scheduleTop();
     if (!topItems.length) $('topNote').textContent = 'No steady flips in this period.';
     renderTop();
   } catch (error) {
     if (request !== topRequest) return;
     topItems = [];
+    topNextUpdate = null;
+    scheduleTop();
     renderTop();
     $('topNote').textContent = `Could not load past hours. (${error.message})`;
   }

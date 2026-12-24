@@ -7,6 +7,9 @@ import { buildFlips } from './lib/flips.js';
 import { rankTop, WINDOWS } from './lib/top.js';
 import { createWikiApi, TIMESTEPS } from './lib/wikiApi.js';
 
+// The top flips stay the same for this long, so there is time to act on them.
+export const TOP_HOLD_MS = 25 * 60_000;
+
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
 // Only these files are served, so no request path ever reaches the disk.
@@ -37,16 +40,50 @@ async function handleFlips(api, res) {
   });
 }
 
-async function handleTop(api, params, res) {
+/** Ranks the top flips for a window and keeps that list for TOP_HOLD_MS. */
+function createTopFlips(api, now) {
+  const kept = new Map();
+  const pending = new Map();
+
+  async function rank(hours) {
+    const sources = await Promise.all([
+      api.mapping(), api.latest(), api.hourly(), api.history(hours),
+    ]);
+    const [mapping, latest, hourly, history] = sources;
+    const { items } = buildFlips(mapping.data, latest.data, hourly.data);
+    const top = {
+      hours,
+      endsAt: history.endsAt,
+      nextUpdate: now() + TOP_HOLD_MS,
+      items: rankTop(items, history.data),
+    };
+    // Don't hold a list for 25 minutes if it was built from outdated prices.
+    if (sources.some((source) => source.stale)) return { ...top, nextUpdate: null };
+    kept.set(hours, top);
+    return top;
+  }
+
+  return async (hours) => {
+    const last = kept.get(hours);
+    if (last && now() < last.nextUpdate) return last;
+    if (!pending.has(hours)) {
+      pending.set(hours, rank(hours).finally(() => pending.delete(hours)));
+    }
+    try {
+      return await pending.get(hours);
+    } catch (error) {
+      if (!last) throw error;
+      return { ...last, nextUpdate: null };
+    }
+  };
+}
+
+async function handleTop(topFlips, params, res) {
   const hours = Number(params.get('hours') ?? 8);
   if (!WINDOWS.includes(hours)) {
     return sendJson(res, 400, { error: `Expected hours to be one of ${WINDOWS.join(', ')}.` });
   }
-  const [mapping, latest, hourly, history] = await Promise.all([
-    api.mapping(), api.latest(), api.hourly(), api.history(hours),
-  ]);
-  const { items } = buildFlips(mapping.data, latest.data, hourly.data);
-  sendJson(res, 200, { hours, endsAt: history.endsAt, items: rankTop(items, history.data) });
+  sendJson(res, 200, await topFlips(hours));
 }
 
 async function handleTimeseries(api, params, res) {
@@ -59,13 +96,14 @@ async function handleTimeseries(api, params, res) {
   sendJson(res, 200, { data, warning: stale ? error : null });
 }
 
-export function createServer(api) {
+export function createServer(api, { now = Date.now } = {}) {
+  const topFlips = createTopFlips(api, now);
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
       if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
       if (url.pathname === '/api/flips') return await handleFlips(api, res);
-      if (url.pathname === '/api/top') return await handleTop(api, url.searchParams, res);
+      if (url.pathname === '/api/top') return await handleTop(topFlips, url.searchParams, res);
       if (url.pathname === '/api/timeseries') {
         return await handleTimeseries(api, url.searchParams, res);
       }
