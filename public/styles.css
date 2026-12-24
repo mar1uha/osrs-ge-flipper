@@ -120,6 +120,7 @@ tbody tr:hover td { background: var(--raised); }
 .badge.exempt { background: #173c2b; color: #7fe0b0; }
 .badge.capped { background: #45330c; color: #f6d68a; }
 .badge.bond { background: #472222; color: #ffb0ab; }
+.badge.top { background: var(--gold); color: #1b1503; }
 #empty { padding: 40px 16px; text-align: center; color: var(--muted); }
 nav { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--surface); border-top: 1px solid var(--line); }
 #count { margin-right: auto; color: var(--muted); }

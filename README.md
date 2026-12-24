@@ -17,6 +17,7 @@ This opens http://localhost:3000. On Windows you can double-click `start.bat` in
 
 - Top 5 flips over the last 4, 6 or 8 hours, updated every 25 minutes
 - Overnight flips: what to buy before bed and sell in the morning, for the sleep hours you choose
+- The top 5 also appear in the main table with a `TOP` badge, even if the volume, age or negative margin filter would hide them. They come first until you sort by a column
 - Every item with a live buy and sell price, sortable by any column: click once for highest first, again to reverse, a third time to remove the sort
 - Active sorting and filters shown as chips you can click to remove
 - Filters for name, hourly volume, buy price (`500k` and `10m` work), members/F2P, old prices and negative margins

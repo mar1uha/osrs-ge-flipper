@@ -103,7 +103,17 @@ function numberFilter(id) {
 const matchesMembers = (row) =>
   settings.members === 'all' || row.members === (settings.members === 'members');
 
-function visibleItems() {
+/** The top 5 that match the price and members filters. */
+function bestTop() {
+  const minPrice = numberFilter('minPrice') ?? 0;
+  const maxPrice = numberFilter('maxPrice') ?? Infinity;
+  return topItems
+    .filter((row) => matchesMembers(row) && row.buyPrice >= minPrice && row.buyPrice <= maxPrice)
+    .slice(0, TOP_COUNT);
+}
+
+/** Rows for the table. `ranks` maps each top 5 item's id to its place. */
+function visibleItems(ranks) {
   const search = settings.search.trim().toLowerCase();
   const minVolume = numberFilter('minVolume') ?? 0;
   const minPrice = numberFilter('minPrice') ?? 0;
@@ -111,13 +121,15 @@ function visibleItems() {
 
   const shown = items.filter(
     (row) =>
-      row.volume >= minVolume &&
-      row.buyPrice >= minPrice &&
-      row.buyPrice <= maxPrice &&
-      matchesMembers(row) &&
-      !(settings.hideNegative && row.margin < 0) &&
-      !(settings.fresh && isOld(row)) &&
-      row.name.toLowerCase().includes(search),
+      row.name.toLowerCase().includes(search) &&
+      // The top 5 already passed the price and members filters, and always show.
+      (ranks.has(row.id) ||
+        (row.volume >= minVolume &&
+          row.buyPrice >= minPrice &&
+          row.buyPrice <= maxPrice &&
+          matchesMembers(row) &&
+          !(settings.hideNegative && row.margin < 0) &&
+          !(settings.fresh && isOld(row)))),
   );
 
   const { sortKey } = settings;
@@ -125,7 +137,10 @@ function visibleItems() {
   // Age counts up as the timestamp goes down.
   const value = (row) =>
     sortKey === 'age' ? (lastTrade(row) == null ? null : -lastTrade(row)) : row[sortKey];
+  // The top 5 lead the normal view. Once you pick a sort, they follow it too.
+  const place = (row) => (isDefaultSort() && ranks.get(row.id)) || Infinity;
   return shown.sort((a, b) => {
+    if (place(a) !== place(b)) return place(a) - place(b);
     const [x, y] = [value(a), value(b)];
     // Missing values go last in both directions.
     if (x == null || y == null) return (x == null) - (y == null) || a.name.localeCompare(b.name);
@@ -159,18 +174,19 @@ function itemIcon(row) {
   return image;
 }
 
-function nameCell(row) {
+function nameCell(row, rank) {
   const cell = element('div', { className: 'item' });
   cell.append(itemIcon(row), element('button', { type: 'button', textContent: row.name, title: row.name }));
+  if (rank) cell.append(badge('top', `TOP ${rank}`, `Number ${rank} in the ${$('topTitle').textContent.toLowerCase()} above`));
   if (row.isBond) cell.append(badge('bond', 'RESALE FEE', 'A bond needs a fee before it can be resold'));
   return cell;
 }
 
-function cellFor(row, column) {
+function cellFor(row, column, rank) {
   const cell = element('td');
   const value = row[column.key];
   if (column.key === 'name') {
-    cell.append(nameCell(row));
+    cell.append(nameCell(row, rank));
   } else if (column.key === 'age') {
     cell.textContent = age(lastTrade(row));
     cell.title = `Last bought at sell price: ${age(row.highTime)}\nLast sold at buy price: ${age(row.lowTime)}`;
@@ -201,13 +217,14 @@ function renderHead() {
 }
 
 function render() {
-  const shown = visibleItems();
+  const ranks = new Map(bestTop().map((row, index) => [row.id, index + 1]));
+  const shown = visibleItems(ranks);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
   page = Math.min(page, pages - 1);
   const columns = activeColumns();
   $('rows').replaceChildren(
     ...shown.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((row) => {
-      const line = element('tr', {}, ...columns.map((column) => cellFor(row, column)));
+      const line = element('tr', {}, ...columns.map((column) => cellFor(row, column, ranks.get(row.id))));
       line.dataset.id = row.id;
       return line;
     }),
@@ -280,11 +297,7 @@ function renderTop() {
   const overnight = isOvernight();
   $('topTitle').textContent = overnight ? 'Top 5 overnight flips' : 'Top 5 flips';
   $('sleep').hidden = !overnight;
-  const minPrice = numberFilter('minPrice') ?? 0;
-  const maxPrice = numberFilter('maxPrice') ?? Infinity;
-  const best = topItems
-    .filter((row) => matchesMembers(row) && row.buyPrice >= minPrice && row.buyPrice <= maxPrice)
-    .slice(0, TOP_COUNT);
+  const best = bestTop();
   $('topList').replaceChildren(
     ...best.map((row, index) => {
       const card = element(
@@ -330,12 +343,14 @@ async function loadTop() {
     scheduleTop();
     if (!topItems.length) $('topNote').textContent = isOvernight() ? 'No steady overnight flips right now.' : 'No steady flips in this period.';
     renderTop();
+    render();
   } catch (error) {
     if (request !== topRequest) return;
     topItems = [];
     topNextUpdate = null;
     scheduleTop();
     renderTop();
+    render();
     $('topNote').textContent = `Could not load this list. ${error.message}`;
   }
 }
@@ -345,6 +360,7 @@ function switchTop() {
   saveSettings();
   topItems = [];
   renderTop();
+  render();
   loadTop();
 }
 
